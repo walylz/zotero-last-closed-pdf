@@ -1,0 +1,20 @@
+{
+  "name": "zotero-last-closed-pdf",
+  "version": "1.0.0",
+  "description": "Reopen the last closed PDF attachment when opening a parent item in Zotero (Zotero 7-11 compatible, with crash recovery).",
+  "license": "MIT",
+  "author": "walylz",
+  "homepage": "https://github.com/walylz/zotero-last-closed-pdf",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/walylz/zotero-last-closed-pdf.git"
+  },
+  "private": true,
+  "scripts": {
+    "test": "node scripts/build.mjs && node --test test/core.test.mjs test/bootstrap.test.mjs",
+    "build": "node scripts/build.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
