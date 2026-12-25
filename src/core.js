@@ -1,18 +1,13 @@
 "use strict";
 
 /**
- * Pure, host-agnostic core for Last Closed PDF.
+ * Host-agnostic state management for Last Closed PDF.
  *
- * Design principles:
- * 1. Scheme A only: resolves regular items to their last closed PDF attachment at
- *    viewItems time without overriding getBestAttachment() or mutating item metadata.
- * 2. PDF attachments only: snapshots, EPUBs, standalone PDFs, notes, and linked URLs
- *    are ignored.
- * 3. Record on close only: opening or switching tabs never modifies `lastClosed`.
- * 4. Crash recovery: actively opened/focused PDF tabs are durably journaled in a
- *    separate `openSession` map with a `cleanShutdown` flag. If the previous session
- *    crashed (`cleanShutdown === false`), any actively viewed open PDFs newer than
- *    the existing `lastClosed` timestamp are promoted to `lastClosed` on startup.
+ * - Resolves regular items to their last closed child PDF during viewItems without
+ *   touching getBestAttachment() or item metadata.
+ * - Only tracks child PDF attachments (ignores snapshots, EPUBs, linked URLs, standalone PDFs).
+ * - Only updates `lastClosed` on close; `openSession` is persisted separately so a crashed
+ *   session (`cleanShutdown === false`) can be recovered on the next startup.
  */
 
 const STATE_VERSION = 1;
@@ -83,8 +78,7 @@ function sanitizeLoadedState(raw) {
 }
 
 /**
- * Serialized, atomic persistence wrapper around a host file storage adapter.
- * Ensures concurrent write requests never race on the temporary file path.
+ * Serialized write queue so concurrent saves do not race on the temp file.
  */
 class SerializedStatePersistence {
 	/**
@@ -181,11 +175,8 @@ class SerializedStatePersistence {
 }
 
 /**
- * Core controller implementing:
- * - Tab / file close tracking (PDF only, record on close only)
- * - Active open-session journaling for crash recovery
- * - Microtask close batching (distinguishing manual close vs bulk window unload)
- * - Regular item -> last closed PDF resolution for ZoteroPane.viewItems
+ * Tracks open/closed PDF tabs, handles crash recovery, and resolves regular items
+ * to their last closed PDF attachment for ZoteroPane.viewItems.
  */
 class LastClosedPdfController {
 	/**
@@ -710,9 +701,8 @@ class LastClosedPdfController {
 	}
 
 	/**
-	 * Scheme A resolver for `ZoteroPane.viewItems(items, event, options)`.
-	 * Replaces regular items that have a valid recorded last-closed PDF with that PDF attachment.
-	 * Any invalid/stale record is lazily pruned and falls back cleanly to Zotero's native behavior.
+	 * Map regular items to their recorded last closed PDF for `ZoteroPane.viewItems`.
+	 * Stale records (deleted or detached attachments) are pruned and fall back to Zotero's default.
 	 *
 	 * @param {Array<object>} items
 	 * @returns {Promise<Array<object>>}
@@ -770,11 +760,10 @@ class LastClosedPdfController {
 		}
 		await this.readyPromise;
 
-		// Flush any synchronous close events still waiting for the microtask turn
+		// Flush any queued close events before saving final state
 		this.flushCloseBatch();
 
-		// If the app is shutting down cleanly and any touched open PDFs did not pass through
-		// closeAll (defensive safety net), commit those newer than existing lastClosed.
+		// Fallback in case any touched open PDFs skipped closeAll on app quit
 		if (isAppShutdown) {
 			const remaining = Array.from(this._knownTabs.values()).filter(
 				(e) => e.touched && e.parentCompositeKey && e.attachmentKey
